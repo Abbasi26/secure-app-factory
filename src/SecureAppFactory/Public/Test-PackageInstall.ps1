@@ -193,19 +193,29 @@ function Test-PackageInstall {
     }
 
     $allowed = @(Get-SafSuccessCodes -Manifest $Manifest)
-    if ($Mode -eq 'Command') {
-        $installExit = Invoke-SafCheckedProcess -FilePath $InstallerPath -Arguments $installArguments -TimeoutSeconds $TimeoutSeconds
-    }
-    else {
+    $toolkitShell = $null
+    if ($Mode -eq 'Toolkit') {
         if ([string]::IsNullOrWhiteSpace($PackageRoot)) {
             throw 'Toolkit smoke test requires -PackageRoot.'
         }
         $scriptPath = Join-Path $PackageRoot 'Invoke-AppDeployToolkit.ps1'
-        $shell = 'powershell.exe'
-        if (-not (Get-Command -Name $shell -ErrorAction SilentlyContinue)) {
-            $shell = 'pwsh'
+        if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+            throw "Toolkit script not found: $scriptPath"
         }
-        $installExit = Invoke-SafCheckedProcess -FilePath $shell -Arguments ("-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -DeploymentType Install -DeployMode Silent") -TimeoutSeconds $TimeoutSeconds
+        $toolkitShell = Get-Command -Name 'powershell.exe' -ErrorAction SilentlyContinue
+        if (-not $toolkitShell) {
+            $toolkitShell = Get-Command -Name 'pwsh' -ErrorAction SilentlyContinue
+        }
+        if (-not $toolkitShell) {
+            throw 'Neither powershell.exe nor pwsh is available for the toolkit smoke test.'
+        }
+        $toolkitShell = [string]$toolkitShell.Source
+    }
+    if ($Mode -eq 'Command') {
+        $installExit = Invoke-SafCheckedProcess -FilePath $InstallerPath -Arguments $installArguments -TimeoutSeconds $TimeoutSeconds
+    }
+    else {
+        $installExit = Invoke-SafCheckedProcess -FilePath $toolkitShell -Arguments ("-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -DeploymentType Install -DeployMode Silent") -TimeoutSeconds $TimeoutSeconds
     }
     if ($allowed -notcontains $installExit) {
         throw "Install exit code $installExit is not in the success list ($($allowed -join ', '))."
@@ -218,12 +228,7 @@ function Test-PackageInstall {
         $uninstallExit = Invoke-SafCheckedProcess -FilePath $uninstallPath -Arguments $uninstallArguments -TimeoutSeconds $TimeoutSeconds
     }
     else {
-        $scriptPath = Join-Path $PackageRoot 'Invoke-AppDeployToolkit.ps1'
-        $shell = 'powershell.exe'
-        if (-not (Get-Command -Name $shell -ErrorAction SilentlyContinue)) {
-            $shell = 'pwsh'
-        }
-        $uninstallExit = Invoke-SafCheckedProcess -FilePath $shell -Arguments ("-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -DeploymentType Uninstall -DeployMode Silent") -TimeoutSeconds $TimeoutSeconds
+        $uninstallExit = Invoke-SafCheckedProcess -FilePath $toolkitShell -Arguments ("-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -DeploymentType Uninstall -DeployMode Silent") -TimeoutSeconds $TimeoutSeconds
     }
     if ($allowed -notcontains $uninstallExit) {
         throw "Uninstall exit code $uninstallExit is not in the success list ($($allowed -join ', '))."
@@ -245,4 +250,3 @@ function Test-PackageInstall {
         Reason            = 'Silent install, detection, and uninstall completed.'
     }
 }
-

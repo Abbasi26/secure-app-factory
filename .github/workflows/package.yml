@@ -148,11 +148,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $app = '${{ matrix.app }}'
           $destination = Join-Path $env:GITHUB_WORKSPACE "out/$app"
-          ./scripts/Invoke-Package.ps1 -App $app -Destination $destination -IncludeToolkit -DownloadContentPrepTool -SmokeTest -SmokeTestMode Command -Force
+          ./scripts/Invoke-Package.ps1 -App $app -Destination $destination -IncludeToolkit -DownloadContentPrepTool -SmokeTest -SmokeTestMode Toolkit -Force
           $report = Join-Path $destination 'REPORT.md'
           $packages = @(Get-ChildItem -LiteralPath (Join-Path $destination 'intunewin') -Filter '*.intunewin' -ErrorAction SilentlyContinue)
           if (-not (Test-Path -LiteralPath $report)) { throw "REPORT.md was not written for $app." }
           if ($packages.Count -lt 1) { throw "No .intunewin file was written for $app." }
+          $reportText = Get-Content -Raw -LiteralPath $report
+          foreach ($expected in @('- Status: Passed', '- Mode: Toolkit', '-DeploymentType Install -DeployMode Silent', '-DeploymentType Uninstall -DeployMode Silent')) {
+            if (-not $reportText.Contains($expected)) { throw "Toolkit smoke-test evidence is missing from REPORT.md for ${app}: $expected" }
+          }
       - name: Add the package report to the job summary
         if: always()
         shell: pwsh
