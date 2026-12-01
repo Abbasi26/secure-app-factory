@@ -246,6 +246,8 @@ pwsh -NoProfile -File ./scripts/Invoke-Tests.ps1
 
 CI runs the suite on PowerShell 7.6 LTS and 7.7 (Linux and Windows) and on Windows PowerShell 5.1. PowerShell 7.4 and 7.5 reached end of support on 10 Nov 2026 and are no longer tested.
 
+The suite creates archives at runtime to verify that traversal and absolute entries are rejected without outside files, while ordinary names containing consecutive dots still extract successfully.
+
 ## License
 
 The module, the generated deployment script, and this documentation are under the [MIT License](LICENSE), copyright Wasaf Abbasi.

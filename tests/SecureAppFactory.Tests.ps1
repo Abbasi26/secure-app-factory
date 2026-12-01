@@ -1,7 +1,25 @@
 BeforeAll {
     $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $script:ModuleManifest = Join-Path $script:RepoRoot 'src/SecureAppFactory/SecureAppFactory.psd1'
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
     Import-Module $script:ModuleManifest -Force
+
+    function New-SafTestZip {
+        param(
+            [Parameter(Mandatory = $true)][string]$Path,
+            [Parameter(Mandatory = $true)][string]$EntryName,
+            [Parameter(Mandatory = $true)][string]$Content
+        )
+
+        $archive = [System.IO.Compression.ZipFile]::Open($Path, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            $entry = $archive.CreateEntry($EntryName)
+            $writer = New-Object System.IO.StreamWriter ($entry.Open())
+            try { $writer.Write($Content) } finally { $writer.Dispose() }
+        }
+        finally { $archive.Dispose() }
+    }
 }
 
 Describe 'YAML schema' {
@@ -499,41 +517,80 @@ Describe 'Repository hygiene' {
         $tools.intuneWinAppUtil.archiveUrl | Should -Match '^https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool/'
     }
 
-    It 'extracts a zip entry with consecutive dots in its file name' {
-        $zip = Join-Path $TestDrive 'safe-dots.zip'
-        $dest = Join-Path $TestDrive 'safe-dots-out'
-        Add-Type -AssemblyName System.IO.Compression
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
-        try {
-            $entry = $archive.CreateEntry('release..old.txt')
-            $writer = New-Object System.IO.StreamWriter ($entry.Open())
-            try { $writer.Write('safe content') } finally { $writer.Dispose() }
-        }
-        finally { $archive.Dispose() }
+    It 'extracts the valid consecutive-dot entry <EntryName>' -ForEach @(
+        @{ EntryName = 'release..old.txt'; ExpectedPath = 'release..old.txt'; ArchiveName = 'safe-release.zip'; DestinationName = 'safe-release-out' }
+        @{ EntryName = 'a..b.txt'; ExpectedPath = 'a..b.txt'; ArchiveName = 'safe-root.zip'; DestinationName = 'safe-root-out' }
+        @{ EntryName = 'sub/a..b.txt'; ExpectedPath = 'sub/a..b.txt'; ArchiveName = 'safe-nested.zip'; DestinationName = 'safe-nested-out' }
+    ) {
+        $zip = Join-Path $TestDrive $ArchiveName
+        $dest = Join-Path $TestDrive $DestinationName
+        New-SafTestZip -Path $zip -EntryName $EntryName -Content 'safe content'
 
         InModuleScope SecureAppFactory -Parameters @{ ZipPath = $zip; Destination = $dest } {
             Expand-SafZip -ZipPath $ZipPath -Destination $Destination
         }
 
-        $extracted = Join-Path $dest 'release..old.txt'
+        $extracted = Join-Path $dest $ExpectedPath
         Test-Path -LiteralPath $extracted | Should -BeTrue
         Get-Content -Raw -LiteralPath $extracted | Should -Be 'safe content'
     }
 
-    It 'rejects a zip entry that escapes the destination' {
-        $zip = Join-Path $TestDrive 'evil.zip'
-        $dest = Join-Path $TestDrive 'zip-out'
-        Add-Type -AssemblyName System.IO.Compression
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
-        try {
-            $entry = $archive.CreateEntry('../escaped.txt')
-            $writer = New-Object System.IO.StreamWriter ($entry.Open())
-            try { $writer.Write('nope') } finally { $writer.Dispose() }
+    It 'rejects the traversal entry <EntryName>' -ForEach @(
+        @{ EntryName = '../evil.txt'; ArchiveName = 'evil-parent-forward.zip'; DestinationName = 'out-parent-forward' }
+        @{ EntryName = 'sub/../../evil.txt'; ArchiveName = 'evil-nested-forward.zip'; DestinationName = 'out-nested-forward' }
+        @{ EntryName = '..\evil.txt'; ArchiveName = 'evil-parent-backward.zip'; DestinationName = 'out-parent-backward' }
+        @{ EntryName = 'sub\..\..\evil.txt'; ArchiveName = 'evil-nested-backward.zip'; DestinationName = 'out-nested-backward' }
+    ) {
+        $zip = Join-Path $TestDrive $ArchiveName
+        $dest = Join-Path $TestDrive $DestinationName
+        $outside = Join-Path $TestDrive 'evil.txt'
+        New-SafTestZip -Path $zip -EntryName $EntryName -Content 'must not be written'
+
+        $message = InModuleScope SecureAppFactory -Parameters @{ ZipPath = $zip; Destination = $dest } {
+            try {
+                Expand-SafZip -ZipPath $ZipPath -Destination $Destination
+            }
+            catch {
+                $_.Exception.Message
+            }
         }
-        finally { $archive.Dispose() }
-        { InModuleScope SecureAppFactory -Parameters @{ ZipPath = $zip; Destination = $dest } { Expand-SafZip -ZipPath $ZipPath -Destination $Destination } } | Should -Throw '*escapes*'
-        Test-Path -LiteralPath (Join-Path $TestDrive 'escaped.txt') | Should -BeFalse
+
+        $message | Should -Be "Refusing zip entry that escapes the destination: $EntryName"
+        Test-Path -LiteralPath $outside | Should -BeFalse
+    }
+
+    It 'rejects absolute entries with native and alternate separators' {
+        $outside = Join-Path $TestDrive 'evil.txt'
+        $isWindowsPlatform = [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
+        if ($isWindowsPlatform) {
+            $cases = @(
+                @{ EntryName = $outside; ArchiveName = 'evil-absolute-native.zip'; DestinationName = 'out-absolute-native' }
+                @{ EntryName = $outside.Replace('\', '/'); ArchiveName = 'evil-absolute-forward.zip'; DestinationName = 'out-absolute-forward' }
+            )
+        }
+        else {
+            $cases = @(
+                @{ EntryName = $outside; ArchiveName = 'evil-absolute-forward.zip'; DestinationName = 'out-absolute-forward' }
+                @{ EntryName = $outside.Replace('/', '\'); ArchiveName = 'evil-absolute-backward.zip'; DestinationName = 'out-absolute-backward' }
+            )
+        }
+
+        foreach ($case in $cases) {
+            $zip = Join-Path $TestDrive $case.ArchiveName
+            $dest = Join-Path $TestDrive $case.DestinationName
+            New-SafTestZip -Path $zip -EntryName $case.EntryName -Content 'must not be written'
+
+            $message = InModuleScope SecureAppFactory -Parameters @{ ZipPath = $zip; Destination = $dest } {
+                try {
+                    Expand-SafZip -ZipPath $ZipPath -Destination $Destination
+                }
+                catch {
+                    $_.Exception.Message
+                }
+            }
+
+            $message | Should -Be "Refusing zip entry that escapes the destination: $($case.EntryName)"
+            Test-Path -LiteralPath $outside | Should -BeFalse
+        }
     }
 }

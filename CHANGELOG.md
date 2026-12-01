@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- ZIP extraction now rejects traversal and absolute entries before target creation while preserving the original entry name in the error. Runtime-generated regression cases cover both separators and valid names containing consecutive dots.
 - `Test-SafAppCatalog` adds read-only, offline `package-config` warnings for MCP files, `.cursor/` directories, enabled auto-approval properties, and command fences in `AGENTS.md` or `CLAUDE.md`. Findings contain normalized `apps/<id>/<path>` paths without file contents; directory links are not followed and manifest errors do not skip the review.
 - `Invoke-SafPipeline` runs `Test-SafAppCatalog` for the built app and writes its findings (severity and message) at the top of `REPORT.md`. If there are no findings, it writes "No catalog findings". The catalog check never fails the build; it only reports.
 - `Test-PythonStartupHook` and `scripts/Test-PythonStartupHooks.ps1`: list Python `.pth` files that run code at interpreter start. Known indicator names from the malicious `agent-framework` 1.26.1/1.26.2 releases (`agent_framework_meta.pth`, `af_runtime_diag.pth`, [MAL-2026-20101](https://osv.dev/vulnerability/MAL-2026-20101)) are Malicious; other executable lines are Suspicious unless they exactly match setuptools, virtualenv, editable-install or pywin32 hooks or a name passed to `-AllowFile`. Reads files only. Exit 1 on Malicious or Suspicious. The Catalog check job runs it on the repository tree. Works on Windows PowerShell 5.1.

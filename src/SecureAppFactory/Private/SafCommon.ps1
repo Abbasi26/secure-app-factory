@@ -255,8 +255,11 @@ function Expand-SafZip {
     $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
     try {
         foreach ($entry in $zip.Entries) {
-            $relative = ($entry.FullName -replace '\\', '/').TrimStart('/')
+            $relative = $entry.FullName -replace '\\', '/'
             if ([string]::IsNullOrWhiteSpace($relative)) { continue }
+            if ($relative.StartsWith('/') -or $relative -match '^[A-Za-z]:/') {
+                throw "Refusing zip entry that escapes the destination: $($entry.FullName)"
+            }
             $target = [System.IO.Path]::GetFullPath((Join-Path $destRoot $relative))
             if (-not $target.StartsWith($prefix, $pathComparison) -and
                 -not [string]::Equals($target, $destRoot, $pathComparison)) {
