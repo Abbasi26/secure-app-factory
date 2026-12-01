@@ -23,7 +23,8 @@ if ($JsonPath) {
     if ($jsonDir -and -not (Test-Path -LiteralPath $jsonDir -PathType Container)) {
         New-Item -ItemType Directory -Path $jsonDir -Force | Out-Null
     }
-    $findings | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $JsonPath -NoNewline
+    $json = @($findings) | ConvertTo-Json -Depth 10 -AsArray
+    [System.IO.File]::WriteAllText($JsonPath, $json)
 }
 $markdown = $findings | ConvertTo-SafCatalogMarkdown -Apps $apps
 if ($SummaryPath) {

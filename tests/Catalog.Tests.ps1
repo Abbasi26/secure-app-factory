@@ -339,8 +339,9 @@ Describe 'Test-SafAppCatalog package configuration review' {
         & pwsh -NoLogo -NoProfile -File $script -Path $root -JsonPath $jsonPath -SummaryPath $summaryPath | Out-Null
         $LASTEXITCODE | Should -Be 0
 
-        $item = @(Get-Content -Raw -LiteralPath $jsonPath | ConvertFrom-Json | Where-Object Check -eq 'package-config')
-        $item.Count | Should -Be 1
+        $data = Get-Content -Raw -LiteralPath $jsonPath | ConvertFrom-Json
+        $item = @($data | Where-Object Check -eq 'package-config')
+        @($item).Count | Should -Be 1
         $logicalPath = $item[0].Message.Split(':')[0]
         $logicalPath | Should -Be 'apps/tool/.mcp.json'
         [System.IO.File]::ReadAllText($summaryPath).Contains($logicalPath) | Should -BeTrue
