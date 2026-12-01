@@ -21,6 +21,20 @@ BeforeAll {
         foreach ($key in $Overrides.Keys) { $p[$key] = $Overrides[$key] }
         New-SafAppManifest @p
     }
+
+    function Add-TestTextFile {
+        param([string]$Root, [string]$RelativePath, [AllowEmptyString()][string]$Text)
+        $path = Join-Path $Root $RelativePath
+        $parent = Split-Path -Parent $path
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        Set-Content -LiteralPath $path -Value $Text -NoNewline
+        return $path
+    }
+
+    function Get-PackageConfigFinding {
+        param([string]$Path)
+        return @(Test-SafAppCatalog -Path $Path | Where-Object Check -eq 'package-config')
+    }
 }
 
 Describe 'Test-SafAppCatalog' {
@@ -168,6 +182,211 @@ Describe 'Test-SafAppCatalog' {
         @($data | Where-Object Check -eq 'schema').Count | Should -BeGreaterThan 0
         @($data | Where-Object Check -eq 'version').Count | Should -BeGreaterThan 0
         Get-Content -Raw -LiteralPath $summaryPath | Should -Match 'catalog check'
+    }
+}
+
+Describe 'Test-SafAppCatalog package configuration review' {
+    It 'warns once for each MCP file without exposing its content' {
+        $root = Join-Path $TestDrive 'mcp'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'tool/.mcp.json' -Text '' | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'tool/nested/mcp.json' -Text 'private-content' | Out-Null
+
+        $findings = @(Get-PackageConfigFinding -Path $root)
+
+        $findings.Count | Should -Be 2
+        @($findings | Where-Object Severity -ne 'Warning').Count | Should -Be 0
+        @($findings | ForEach-Object { $_.Message.Split(':')[0] }) | Should -Be @(
+            'apps/tool/.mcp.json', 'apps/tool/nested/mcp.json'
+        )
+        $findings.Message | Should -Not -Match 'private-content'
+    }
+
+    It 'warns for exact cursor directories but not similar names' {
+        $root = Join-Path $TestDrive 'cursor'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root 'tool/nested/.cursor') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root 'tool/.cursor-notes') -Force | Out-Null
+
+        $findings = @(Get-PackageConfigFinding -Path $root)
+
+        $findings.Count | Should -Be 1
+        $findings[0].Message.Split(':')[0] | Should -Be 'apps/tool/nested/.cursor/'
+    }
+
+    It 'matches auto approval property suffixes case-insensitively' {
+        $root = Join-Path $TestDrive 'approval'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'tool/.vscode/settings.json' -Text '"autoApprove": true' | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'tool/one/.vscode/settings.json' -Text '  "editor.AuToApPrOvE" : TRUE' | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'tool/two/.vscode/settings.json' -Text '"workspace.auto-approve": true' | Out-Null
+
+        $findings = @(Get-PackageConfigFinding -Path $root)
+
+        $findings.Count | Should -Be 3
+        @($findings | ForEach-Object { $_.Message.Split(':')[0] }) | Should -Be @(
+            'apps/tool/.vscode/settings.json',
+            'apps/tool/one/.vscode/settings.json',
+            'apps/tool/two/.vscode/settings.json'
+        )
+    }
+
+    It 'ignores false, quoted, commented, and unrelated approval values' {
+        $root = Join-Path $TestDrive 'approval-negative'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        $text = @(
+            '"autoApprove": false',
+            '"otherAutoApprove": "true"',
+            '// "autoApprove": true',
+            '"enabled": true'
+        ) -join "`n"
+        Add-TestTextFile -Root $root -RelativePath 'tool/.vscode/settings.json' -Text $text | Out-Null
+
+        @(Get-PackageConfigFinding -Path $root).Count | Should -Be 0
+    }
+
+    It 'finds commands in shell and PowerShell fences' {
+        $root = Join-Path $TestDrive 'commands'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        $agents = @('```sh', '# comment', 'echo example', '```') -join "`n"
+        $claude = @('~~~pwsh', 'Write-Output example', '~~~') -join "`n"
+        Add-TestTextFile -Root $root -RelativePath 'tool/AGENTS.md' -Text $agents | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'tool/nested/CLAUDE.md' -Text $claude | Out-Null
+
+        $findings = @(Get-PackageConfigFinding -Path $root)
+
+        $findings.Count | Should -Be 2
+        @($findings | ForEach-Object { $_.Message.Split(':')[0] }) | Should -Be @(
+            'apps/tool/AGENTS.md', 'apps/tool/nested/CLAUDE.md'
+        )
+    }
+
+    It 'ignores prose, empty or commented fences, other languages, and other Markdown files' {
+        $root = Join-Path $TestDrive 'command-negative'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        $agents = @(
+            'Prose only.', '```sh', '# comment only', '', '```',
+            '```text', 'echo example', '```', '~~~cmd', 'REM example', ':: example', '~~~'
+        ) -join "`n"
+        Add-TestTextFile -Root $root -RelativePath 'tool/AGENTS.md' -Text $agents | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'tool/README.md' -Text (@('```bash', 'echo example', '```') -join "`n") | Out-Null
+
+        @(Get-PackageConfigFinding -Path $root).Count | Should -Be 0
+    }
+
+    It 'assigns, deduplicates, and sorts findings across apps' {
+        $root = Join-Path $TestDrive 'sorted'
+        New-TestApp -Root $root -Id 'zeta' | Out-Null
+        New-TestApp -Root $root -Id 'alpha' | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'zeta/.mcp.json' -Text '' | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'zeta/AGENTS.md' -Text (@('```bash', 'echo example', '```') -join "`n") | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'alpha/mcp.json' -Text '' | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root 'alpha/nested/.cursor') -Force | Out-Null
+
+        $findings = @(Get-PackageConfigFinding -Path $root)
+
+        @($findings | ForEach-Object { $_.Message.Split(':')[0] }) | Should -Be @(
+            'apps/alpha/mcp.json', 'apps/alpha/nested/.cursor/',
+            'apps/zeta/.mcp.json', 'apps/zeta/AGENTS.md'
+        )
+        @($findings.Message | Sort-Object -Unique).Count | Should -Be $findings.Count
+        @($findings | Where-Object { $_.App -notin 'alpha', 'zeta' }).Count | Should -Be 0
+    }
+
+    It 'reports configuration even when the manifest has schema errors' {
+        $root = Join-Path $TestDrive 'invalid-manifest'
+        New-Item -ItemType Directory -Path (Join-Path $root 'bad') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $root 'bad/app.yaml') -Value "name: x`nsurprise: true"
+        Add-TestTextFile -Root $root -RelativePath 'bad/.mcp.json' -Text '' | Out-Null
+
+        $findings = @(Test-SafAppCatalog -Path $root)
+
+        @($findings | Where-Object Check -eq 'schema').Count | Should -BeGreaterThan 0
+        @($findings | Where-Object Check -eq 'package-config').Count | Should -Be 1
+        $findings[0].Check | Should -Be 'package-config'
+    }
+
+    It 'does not execute fixture text or change files' {
+        $root = Join-Path $TestDrive 'read-only'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        $marker = Join-Path $root 'tool/side-effect.txt'
+        $text = @('```pwsh', "New-Item -ItemType File -LiteralPath '$marker'", '```') -join "`n"
+        $agents = Add-TestTextFile -Root $root -RelativePath 'tool/AGENTS.md' -Text $text
+        $before = @{}
+        Get-ChildItem -LiteralPath (Join-Path $root 'tool') -Recurse -Force -File | ForEach-Object {
+            $before[$_.FullName] = @($_.LastWriteTimeUtc.Ticks, [System.IO.File]::ReadAllText($_.FullName))
+        }
+
+        Get-PackageConfigFinding -Path $root | Out-Null
+
+        Test-Path -LiteralPath $marker | Should -BeFalse
+        Get-ChildItem -LiteralPath (Join-Path $root 'tool') -Recurse -Force -File | ForEach-Object {
+            $before.ContainsKey($_.FullName) | Should -BeTrue
+            $_.LastWriteTimeUtc.Ticks | Should -Be $before[$_.FullName][0]
+            [System.IO.File]::ReadAllText($_.FullName) | Should -Be $before[$_.FullName][1]
+        }
+        (Get-Item -LiteralPath $agents).LastWriteTimeUtc.Ticks | Should -Be $before[$agents][0]
+    }
+
+    It 'passes package warnings through exit codes, JSON, and Markdown' {
+        $script = Join-Path $PSScriptRoot '../scripts/Test-Apps.ps1'
+        $root = Join-Path $TestDrive 'warning-output'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'tool/.mcp.json' -Text '' | Out-Null
+        $jsonPath = Join-Path $TestDrive 'package-findings.json'
+        $summaryPath = Join-Path $TestDrive 'package-summary.md'
+
+        & pwsh -NoLogo -NoProfile -File $script -Path $root -JsonPath $jsonPath -SummaryPath $summaryPath | Out-Null
+        $LASTEXITCODE | Should -Be 0
+
+        $data = Get-Content -Raw -LiteralPath $jsonPath | ConvertFrom-Json
+        $item = @($data | Where-Object Check -eq 'package-config')
+        @($item).Count | Should -Be 1
+        $logicalPath = $item[0].Message.Split(':')[0]
+        $logicalPath | Should -Be 'apps/tool/.mcp.json'
+        [System.IO.File]::ReadAllText($summaryPath).Contains($logicalPath) | Should -BeTrue
+
+        & pwsh -NoLogo -NoProfile -File $script -Path $root -FailOnWarning | Out-Null
+        $LASTEXITCODE | Should -Be 1
+    }
+
+    It 'does not traverse directory links' {
+        $root = Join-Path $TestDrive 'links'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        $outside = Join-Path $TestDrive 'outside-links'
+        Add-TestTextFile -Root $outside -RelativePath '.mcp.json' -Text '' | Out-Null
+        $link = Join-Path $root 'tool/.cursor'
+        try {
+            if ($PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows) {
+                New-Item -ItemType Junction -Path $link -Target $outside | Out-Null
+            }
+            else {
+                New-Item -ItemType SymbolicLink -Path $link -Target $outside | Out-Null
+            }
+        }
+        catch {
+            Set-ItResult -Skipped -Because 'the platform does not permit this directory link fixture'
+            return
+        }
+
+        $findings = @(Get-PackageConfigFinding -Path $root)
+
+        $findings.Count | Should -Be 1
+        $findings[0].Message.Split(':')[0] | Should -Be 'apps/tool/.cursor/'
+        $findings.Message | Should -Not -Match 'linked/.mcp'
+    }
+
+    It 'turns content read failures into one safe warning' {
+        $root = Join-Path $TestDrive 'read-errors'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'tool/.vscode/settings.json' -Text '"autoApprove": true' | Out-Null
+        Mock -CommandName Read-SafAppConfigText -ModuleName SecureAppFactory { throw 'read failure detail' }
+
+        $findings = @(Get-PackageConfigFinding -Path $root)
+
+        $findings.Count | Should -Be 1
+        $findings[0].Message.Split(':')[0] | Should -Be 'apps/tool/.vscode/settings.json'
+        $findings[0].Message | Should -Not -Match 'read failure detail'
     }
 }
 
