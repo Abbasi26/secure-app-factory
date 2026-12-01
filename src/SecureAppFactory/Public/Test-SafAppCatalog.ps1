@@ -18,7 +18,7 @@ function Test-SafAppCatalog {
     .DESCRIPTION
     Returns one finding per problem. Severity is Error, Warning, or Info.
     Error: the build would fail or the pin is missing or inconsistent.
-    Warning: the build passes but a reviewer should look (no thumbprint, a URL that does not name the version, a lock file recorded for a different URL).
+    Warning: the build passes but a reviewer should look (no thumbprint, a URL that does not name the version, a lock file recorded for a different URL, or execution-related configuration).
     Info: a note about the trust model (hash pin only, Evergreen source).
     .EXAMPLE
     Test-SafAppCatalog -Path ./apps | Format-Table
@@ -42,6 +42,10 @@ function Test-SafAppCatalog {
     $seenUrls = @{}
     foreach ($dir in $dirs) {
         $id = $dir.Name
+        foreach ($issue in @(Get-SafAppConfigIssue -AppPath $dir.FullName -AppId $id)) {
+            New-SafCatalogFinding -App $id -Severity 'Warning' -Check 'package-config' `
+                -Message ("{0}: {1}" -f $issue.Path, $issue.Reason)
+        }
         if ($id -cnotmatch '^[a-z0-9-]+$') {
             New-SafCatalogFinding -App $id -Severity 'Error' -Check 'id' -Message "Folder name must match ^[a-z0-9-]+$ so scripts/Invoke-Package.ps1 -App can select it."
         }
