@@ -1,3 +1,6 @@
 demo-output/
 out/
 .tmp/
+test-results/
+playwright-report/
+.oc-tmp/
