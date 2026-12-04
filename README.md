@@ -129,6 +129,12 @@ The `package-config` review flags `.mcp.json` and `mcp.json`, `.cursor/` directo
 
 The script exits 1 on an error, or on a warning with `-FailOnWarning`. `-SummaryPath $env:GITHUB_STEP_SUMMARY` appends a Markdown table; the Catalog check job in the workflow does that on every pull request. `-JsonPath` writes the same findings as a JSON array of `{ App, Severity, Check, Message }` objects, so other tools and CI can consume them without parsing Markdown.
 
+The JSON export always contains an array, including `[]` when there are no findings, so consumers can parse successful checks without special handling for an empty file:
+
+```powershell
+pwsh -NoLogo -File ./scripts/Test-Apps.ps1 -Path ./apps -JsonPath ./out/catalog.json
+```
+
 ### Check Python startup hooks
 
 ```powershell
