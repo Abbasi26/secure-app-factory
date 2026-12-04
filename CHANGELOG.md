@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed internal restore notes, shared agent rules and the original agent task prompt (`RESTORE_REPORT.md`, `GEMEINSAME_REGELN.md`, `SPEC.md`) from the repository root.
 - `scripts/Test-Apps.ps1 -JsonPath` writes `[]` when the catalog has no findings, preserving a valid JSON array for zero, one, or multiple findings.
 
 - ZIP extraction now rejects traversal and absolute entries before target creation while preserving the original entry name in the error. Runtime-generated regression cases cover both separators and valid names containing consecutive dots.
