@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `scripts/Test-Apps.ps1 -JsonPath` writes `[]` when the catalog has no findings, preserving a valid JSON array for zero, one, or multiple findings.
+
 - ZIP extraction now rejects traversal and absolute entries before target creation while preserving the original entry name in the error. Runtime-generated regression cases cover both separators and valid names containing consecutive dots.
 - `Test-SafAppCatalog` adds read-only, offline `package-config` warnings for MCP files, `.cursor/` directories, enabled auto-approval properties, and command fences in `AGENTS.md` or `CLAUDE.md`. Findings contain normalized `apps/<id>/<path>` paths without file contents; directory links are not followed and manifest errors do not skip the review.
 - `Invoke-SafPipeline` runs `Test-SafAppCatalog` for the built app and writes its findings (severity and message) at the top of `REPORT.md`. If there are no findings, it writes "No catalog findings". The catalog check never fails the build; it only reports.

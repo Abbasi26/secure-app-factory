@@ -162,6 +162,47 @@ Describe 'Test-SafAppCatalog' {
         $LASTEXITCODE | Should -Be 1
     }
 
+    It 'writes a JSON array with <Count> findings and exit code <ExitCode>' -ForEach @(
+        @{ Count = 0; ExitCode = 0 }
+        @{ Count = 1; ExitCode = 0 }
+        @{ Count = 2; ExitCode = 1 }
+    ) {
+        $script = Join-Path $PSScriptRoot '../scripts/Test-Apps.ps1'
+        $root = Join-Path $TestDrive "json-count-$Count"
+        $overrides = @{}
+        if ($Count -ne 1) {
+            $overrides.SignatureSubject = 'Example Publisher'
+            $overrides.SignatureThumbprint = ('c' * 40)
+        }
+        New-TestApp -Root $root -Id 'tool' -Overrides $overrides | Out-Null
+        # A signed, pinned app has no findings; an unsigned app adds one Info.
+        # Missing manifests each add one Error, but the JSON must still be written.
+        if ($Count -eq 2) {
+            New-Item -ItemType Directory -Path (Join-Path $root 'missing-one') | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $root 'missing-two') | Out-Null
+        }
+        $expected = @(Test-SafAppCatalog -Path $root)
+        $expected.Count | Should -Be $Count
+        if ($Count -eq 1) {
+            $expected[0].Severity | Should -Be 'Info'
+        }
+        $jsonPath = Join-Path $TestDrive "json-count-$Count-output/nested/findings.json"
+        & pwsh -NoLogo -NoProfile -File $script -Path $root -JsonPath $jsonPath | Out-Null
+        $LASTEXITCODE | Should -Be $ExitCode
+
+        $json = [System.IO.File]::ReadAllText($jsonPath)
+        $json.Trim() | Should -Match '^\['
+        $json.Trim() | Should -Match '\]$'
+        $data = @($json | ConvertFrom-Json)
+        $data.Count | Should -Be $Count
+        for ($i = 0; $i -lt $Count; $i++) {
+            foreach ($field in @('App', 'Severity', 'Check', 'Message')) {
+                $data[$i].$field | Should -Be $expected[$i].$field
+            }
+        }
+        if ($Count -eq 0) { $json.Trim() | Should -Be '[]' }
+    }
+
     It 'writes the same findings to -JsonPath as Test-SafAppCatalog returns' {
         $script = Join-Path $PSScriptRoot '../scripts/Test-Apps.ps1'
         $root = Join-Path $TestDrive 'json'
