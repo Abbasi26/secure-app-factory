@@ -193,7 +193,8 @@ Describe 'Test-SafAppCatalog' {
         $json = [System.IO.File]::ReadAllText($jsonPath)
         $json.Trim() | Should -Match '^\['
         $json.Trim() | Should -Match '\]$'
-        $data = @($json | ConvertFrom-Json)
+        # Windows PowerShell 5.1 emits a JSON array as one object; ForEach-Object enumerates it on 5.1 and 7.
+        $data = @(ConvertFrom-Json -InputObject $json | ForEach-Object { $_ })
         $data.Count | Should -Be $Count
         for ($i = 0; $i -lt $Count; $i++) {
             foreach ($field in @('App', 'Severity', 'Check', 'Message')) {
