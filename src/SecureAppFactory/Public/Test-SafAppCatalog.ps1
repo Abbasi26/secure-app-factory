@@ -21,12 +21,14 @@ function Test-SafAppCatalog {
     Warning: the build passes but a reviewer should look (no thumbprint, a URL that does not name the version, a lock file recorded for a different URL, or execution-related configuration).
     Info: a note about the trust model (hash pin only, Evergreen source).
     .EXAMPLE
-    Test-SafAppCatalog -Path ./apps | Format-Table
+    Test-SafAppCatalog -Path ./apps -RequiredApp @('7zip', 'notepadpp') | Format-Table
     #>
     [CmdletBinding()]
     param(
         [Parameter(Position = 0)]
-        [string]$Path = 'apps'
+        [string]$Path = 'apps',
+        [ValidatePattern('^[a-z0-9-]+$')]
+        [string[]]$RequiredApp = @()
     )
 
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
@@ -34,6 +36,12 @@ function Test-SafAppCatalog {
     }
 
     $dirs = @(Get-ChildItem -LiteralPath $Path -Directory | Sort-Object Name)
+    $appNames = @($dirs | ForEach-Object Name)
+    foreach ($requiredId in @($RequiredApp | Sort-Object -Unique)) {
+        if ($appNames -cnotcontains $requiredId) {
+            New-SafCatalogFinding -App $requiredId -Severity 'Error' -Check 'required-app' -Message 'Required app folder is missing from the catalog.'
+        }
+    }
     if ($dirs.Count -eq 0) {
         New-SafCatalogFinding -App '' -Severity 'Warning' -Check 'catalog' -Message "No app folders under $Path."
         return
@@ -42,6 +50,10 @@ function Test-SafAppCatalog {
     $seenUrls = @{}
     foreach ($dir in $dirs) {
         $id = $dir.Name
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            New-SafCatalogFinding -App $id -Severity 'Error' -Check 'link' -Message 'Linked app directory was not read.'
+            continue
+        }
         foreach ($issue in @(Get-SafAppConfigIssue -AppPath $dir.FullName -AppId $id)) {
             New-SafCatalogFinding -App $id -Severity 'Warning' -Check 'package-config' `
                 -Message ("{0}: {1}" -f $issue.Path, $issue.Reason)
@@ -51,7 +63,12 @@ function Test-SafAppCatalog {
         }
 
         $manifestPath = Join-Path $dir.FullName 'app.yaml'
-        if (-not (Test-Path -LiteralPath $manifestPath)) {
+        $manifestItem = Get-Item -LiteralPath $manifestPath -Force -ErrorAction SilentlyContinue
+        if ($manifestItem -and ($manifestItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            New-SafCatalogFinding -App $id -Severity 'Error' -Check 'link' -Message 'Linked app.yaml was not read.'
+            continue
+        }
+        if (-not $manifestItem -or $manifestItem.PSIsContainer) {
             New-SafCatalogFinding -App $id -Severity 'Error' -Check 'manifest' -Message 'app.yaml is missing.'
             continue
         }
@@ -74,7 +91,12 @@ function Test-SafAppCatalog {
         $manifestHash = [string](Get-SafProp -Object $manifest -Name @('trust', 'value'))
         $lockPath = Join-Path $dir.FullName 'lock.json'
         $lock = $null
-        if (Test-Path -LiteralPath $lockPath) {
+        $lockItem = Get-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+        if ($lockItem -and ($lockItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            New-SafCatalogFinding -App $id -Severity 'Error' -Check 'link' -Message 'Linked lock.json was not read.'
+            continue
+        }
+        if ($lockItem) {
             try {
                 $lock = Read-SafLock -Path $lockPath
             }
