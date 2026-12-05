@@ -21,12 +21,14 @@ function Test-SafAppCatalog {
     Warning: the build passes but a reviewer should look (no thumbprint, a URL that does not name the version, a lock file recorded for a different URL, or execution-related configuration).
     Info: a note about the trust model (hash pin only, Evergreen source).
     .EXAMPLE
-    Test-SafAppCatalog -Path ./apps | Format-Table
+    Test-SafAppCatalog -Path ./apps -RequiredApp @('7zip', 'notepadpp') | Format-Table
     #>
     [CmdletBinding()]
     param(
         [Parameter(Position = 0)]
-        [string]$Path = 'apps'
+        [string]$Path = 'apps',
+        [ValidatePattern('^[a-z0-9-]+$')]
+        [string[]]$RequiredApp = @()
     )
 
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
@@ -34,6 +36,12 @@ function Test-SafAppCatalog {
     }
 
     $dirs = @(Get-ChildItem -LiteralPath $Path -Directory | Sort-Object Name)
+    $appNames = @($dirs | ForEach-Object Name)
+    foreach ($requiredId in @($RequiredApp | Sort-Object -Unique)) {
+        if ($appNames -cnotcontains $requiredId) {
+            New-SafCatalogFinding -App $requiredId -Severity 'Error' -Check 'required-app' -Message 'Required app folder is missing from the catalog.'
+        }
+    }
     if ($dirs.Count -eq 0) {
         New-SafCatalogFinding -App '' -Severity 'Warning' -Check 'catalog' -Message "No app folders under $Path."
         return
