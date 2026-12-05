@@ -44,6 +44,47 @@ Describe 'Test-SafAppCatalog' {
         @($findings | Where-Object { $_.App -eq '7zip' -and $_.Check -eq 'signature' }).Count | Should -Be 1
     }
 
+    It 'rejects a linked app directory without reading its manifest' {
+        $root = Join-Path $TestDrive 'links'
+        $other = Join-Path $TestDrive 'outside'
+        New-TestApp -Root $other -Id 'fixture' | Out-Null
+        New-Item -ItemType Directory -Path $root | Out-Null
+        try {
+            New-Item -ItemType SymbolicLink -Path (Join-Path $root 'linked') -Target (Join-Path $other 'fixture') -ErrorAction Stop | Out-Null
+        }
+        catch {
+            Set-ItResult -Skipped -Because 'The host does not permit symbolic link creation.'
+            return
+        }
+        $findings = @(Test-SafAppCatalog -Path $root)
+        $findings.Count | Should -Be 1
+        $findings[0].Check | Should -Be 'link'
+        $findings[0].Severity | Should -Be 'Error'
+    }
+
+    It 'does not parse linked <FileName> files' -ForEach @(
+        @{ FileName = 'app.yaml' }
+        @{ FileName = 'lock.json' }
+    ) {
+        $root = Join-Path $TestDrive ('linked-file-' + $FileName)
+        New-TestApp -Root $root -Id 'fixture' | Out-Null
+        $path = Join-Path $root ('fixture/' + $FileName)
+        $target = Join-Path $TestDrive ('external-' + $FileName)
+        Move-Item -LiteralPath $path -Destination $target
+        try {
+            New-Item -ItemType SymbolicLink -Path $path -Target $target -ErrorAction Stop | Out-Null
+        }
+        catch {
+            Set-ItResult -Skipped -Because 'The host does not permit symbolic link creation.'
+            return
+        }
+        $findings = @(Test-SafAppCatalog -Path $root)
+        $findings.Count | Should -Be 1
+        $findings[0].Check | Should -Be 'link'
+        $findings[0].Severity | Should -Be 'Error'
+        $findings[0].Message | Should -Not -Match 'external-'
+    }
+
     It 'reports a manifest and lock hash mismatch as an error' {
         $root = Join-Path $TestDrive 'mismatch'
         New-TestApp -Root $root -Id 'tool' | Out-Null
