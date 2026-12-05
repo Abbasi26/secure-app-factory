@@ -73,7 +73,7 @@ pwsh -NoLogo -File ./scripts/Invoke-Package.ps1 `
 | `-Force` | Replaces an existing destination directory. Refuses the repository root and a drive root. |
 | `-Demo` | Uses local fixtures. Cannot be combined with the switches above. |
 
-The GitHub Actions workflow `.github/workflows/package.yml` runs Pester and the catalog check on `ubuntu-latest`, the offline demo, and both example apps on `windows-latest` with `-IncludeToolkit`, `-DownloadContentPrepTool`, and `-SmokeTest`. Artifacts include `REPORT.md`, `trust.json`, `sbom.cdx.json`, `provenance.json`, `intune-plan.json`, the PSADT folder, and the `.intunewin`.
+The GitHub Actions workflow `.github/workflows/package.yml` runs Pester, the catalog check, and the offline demo on draft pull requests. The two vendor-installer package jobs wait until the pull request is ready for review; they also run on the configured branch pushes and manual runs. Artifacts include `REPORT.md`, `trust.json`, `sbom.cdx.json`, `provenance.json`, `intune-plan.json`, the PSADT folder, and the `.intunewin`.
 
 ### Manifest
 
@@ -117,7 +117,7 @@ detection:
 pwsh -NoLogo -File ./scripts/Test-Apps.ps1
 ```
 
-`Test-SafAppCatalog` reads every `apps/<id>` folder and downloads nothing. It reports:
+`Test-SafAppCatalog` reads every `apps/<id>` folder and downloads nothing. Linked app directories, `app.yaml`, and `lock.json` are rejected rather than read through a link. It reports:
 
 | Severity | Examples |
 | --- | --- |
