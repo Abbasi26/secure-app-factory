@@ -85,6 +85,27 @@ Describe 'Test-SafAppCatalog' {
         $findings[0].Message | Should -Not -Match 'external-'
     }
 
+    It 'reports only missing required app IDs, without duplicating missing findings' {
+        $root = Join-Path $TestDrive 'required-apps'
+        New-TestApp -Root $root -Id 'included' | Out-Null
+        $findings = @(Test-SafAppCatalog -Path $root -RequiredApp @('included', 'missing', 'missing'))
+        $missing = @($findings | Where-Object Check -eq 'required-app')
+        $missing.Count | Should -Be 1
+        $missing[0].App | Should -Be 'missing'
+        $missing[0].Severity | Should -Be 'Error'
+    }
+
+    It 'makes the CLI fail when a required app was removed and still writes valid JSON' {
+        $entry = Join-Path $PSScriptRoot '../scripts/Test-Apps.ps1'
+        $root = Join-Path $TestDrive 'removed-app'
+        $json = Join-Path $TestDrive 'removed-app.json'
+        New-TestApp -Root $root -Id 'included' | Out-Null
+        & pwsh -NoLogo -NoProfile -File $entry -Path $root -JsonPath $json -RequiredApp 'missing' | Out-Null
+        $LASTEXITCODE | Should -Be 1
+        $data = @(Get-Content -LiteralPath $json -Raw | ConvertFrom-Json | ForEach-Object { $_ })
+        $data.Check | Should -Contain 'required-app'
+    }
+
     It 'reports a manifest and lock hash mismatch as an error' {
         $root = Join-Path $TestDrive 'mismatch'
         New-TestApp -Root $root -Id 'tool' | Out-Null
