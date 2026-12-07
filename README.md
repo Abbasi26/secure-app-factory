@@ -73,7 +73,7 @@ pwsh -NoLogo -File ./scripts/Invoke-Package.ps1 `
 | `-Force` | Replaces an existing destination directory. Refuses the repository root and a drive root. |
 | `-Demo` | Uses local fixtures. Cannot be combined with the switches above. |
 
-The GitHub Actions workflow `.github/workflows/package.yml` runs Pester and the catalog check on `ubuntu-latest`, the offline demo, and both example apps on `windows-latest` with `-IncludeToolkit`, `-DownloadContentPrepTool`, and `-SmokeTest`. Artifacts include `REPORT.md`, `trust.json`, `sbom.cdx.json`, `provenance.json`, `intune-plan.json`, the PSADT folder, and the `.intunewin`.
+The GitHub Actions workflow `.github/workflows/package.yml` runs Pester, the catalog check, and the offline demo on draft pull requests. The two vendor-installer package jobs wait until the pull request is ready for review; they also run on the configured branch pushes and manual runs. Artifacts include `REPORT.md`, `trust.json`, `sbom.cdx.json`, `provenance.json`, `intune-plan.json`, the PSADT folder, and the `.intunewin`.
 
 ### Manifest
 
@@ -117,7 +117,7 @@ detection:
 pwsh -NoLogo -File ./scripts/Test-Apps.ps1
 ```
 
-`Test-SafAppCatalog` reads every `apps/<id>` folder and downloads nothing. It reports:
+`Test-SafAppCatalog` reads every `apps/<id>` folder and downloads nothing. Linked app directories, `app.yaml`, and `lock.json` are rejected rather than read through a link. It reports:
 
 | Severity | Examples |
 | --- | --- |
@@ -127,7 +127,7 @@ pwsh -NoLogo -File ./scripts/Test-Apps.ps1
 
 The `package-config` review flags `.mcp.json` and `mcp.json`, `.cursor/` directories, enabled auto-approval properties in `.vscode/settings.json`, and command fences in `AGENTS.md` or `CLAUDE.md`. It reads local text only, does not follow directory links, and reports normalized paths such as `apps/example/.mcp.json` without file contents. Use `pwsh -NoLogo -File ./scripts/Test-Apps.ps1 -Path ./apps -FailOnWarning` to fail on these warnings.
 
-The script exits 1 on an error, or on a warning with `-FailOnWarning`. `-SummaryPath $env:GITHUB_STEP_SUMMARY` appends a Markdown table; the Catalog check job in the workflow does that on every pull request. `-JsonPath` writes the same findings as a JSON array of `{ App, Severity, Check, Message }` objects, so other tools and CI can consume them without parsing Markdown.
+The script exits 1 on an error, or on a warning with `-FailOnWarning`. Use `-RequiredApp @('7zip', 'notepadpp')` from an existing PowerShell session to require specific catalog entries. An absent entry is an error even if every remaining manifest is valid. The repository CI pins both example IDs. `-SummaryPath $env:GITHUB_STEP_SUMMARY` appends a Markdown table; the Catalog check job in the workflow does that on every pull request. `-JsonPath` writes the same findings as a JSON array of `{ App, Severity, Check, Message }` objects, so other tools and CI can consume them without parsing Markdown.
 
 The JSON export always contains an array, including `[]` when there are no findings, so consumers can parse successful checks without special handling for an empty file:
 

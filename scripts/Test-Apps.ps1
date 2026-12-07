@@ -5,6 +5,8 @@ param(
     [string]$Path,
     [string]$SummaryPath,
     [string]$JsonPath,
+    [ValidatePattern('^[a-z0-9-]+$')]
+    [string[]]$RequiredApp = @(),
     [switch]$FailOnWarning
 )
 
@@ -14,7 +16,9 @@ if (-not $Path) { $Path = Join-Path $root 'apps' }
 Import-Module (Join-Path $root 'src/SecureAppFactory/SecureAppFactory.psd1') -Force
 
 $apps = @(Get-ChildItem -LiteralPath $Path -Directory | ForEach-Object Name)
-$findings = @(Test-SafAppCatalog -Path $Path)
+$catalogArgs = @{ Path = $Path }
+if ($RequiredApp.Count -gt 0) { $catalogArgs.RequiredApp = $RequiredApp }
+$findings = @(Test-SafAppCatalog @catalogArgs)
 if ($findings.Count -gt 0) {
     $findings | Format-Table -AutoSize -Wrap App, Severity, Check, Message | Out-String -Width 200 | Write-Host
 }
