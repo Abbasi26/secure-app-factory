@@ -40,6 +40,9 @@ function New-PackageReport {
     if ($catalogCheckError) {
         $lines.Add('Catalog check failed. No conclusion is available. ' + (Format-SafCell $catalogCheckError))
     }
+    elseif (-not (Test-SafHasProp -Object $Result -Name 'CatalogFindings')) {
+        $lines.Add('Catalog check was not run. No conclusion is available.')
+    }
     elseif ($null -eq $catalogFindings -or $catalogFindings.Count -eq 0) {
         $lines.Add('No catalog findings.')
     }
