@@ -343,6 +343,32 @@ Describe 'Package pipeline' {
         $report | Should -Match 'SHA-256 pin is the only control'
     }
 
+    It 'does not claim the catalog is clean when manifest validation stops the demo first' {
+        $root = Join-Path $TestDrive 'invalid-manifest'
+        $appDir = Join-Path $root 'apps/synthetic'
+        New-Item -ItemType Directory -Path $appDir -Force | Out-Null
+        $manifest = Join-Path $appDir 'app.yaml'
+        [System.IO.File]::WriteAllText($manifest, 'name: Synthetic example')
+        $out = Join-Path $root 'out'
+
+        { Invoke-SafPipeline -ManifestPath $manifest -Destination $out -Demo } | Should -Throw
+
+        $report = [System.IO.File]::ReadAllText((Join-Path $out 'REPORT.md'))
+        $report | Should -Match 'Catalog check was not run\. No conclusion is available\.'
+        $report | Should -Not -Match 'No catalog findings'
+        $report | Should -Match 'The build stopped'
+        Test-Path -LiteralPath (Join-Path $out 'package') | Should -BeFalse
+    }
+
+    It 'distinguishes a catalog check that threw from a clean catalog' {
+        Mock -ModuleName SecureAppFactory Test-SafAppCatalog { throw 'Synthetic catalog failure' }
+        $out = Join-Path $TestDrive 'catalog-fault'
+        $result = Invoke-SafPipeline -ManifestPath (Join-Path $script:RepoRoot 'apps/7zip/app.yaml') -Destination $out -Demo
+        $report = [System.IO.File]::ReadAllText($result.ReportPath)
+        $report | Should -Match 'Catalog check failed\. No conclusion is available\. Synthetic catalog failure'
+        $report | Should -Not -Match 'No catalog findings'
+    }
+
     It 'shows No catalog findings when the app has no findings' {
         $root = Join-Path $TestDrive 'no-findings'
         $result = Invoke-SafPipeline -ManifestPath (Join-Path $script:RepoRoot 'apps/notepadpp/app.yaml') -Destination (Join-Path $root 'notepadpp') -Demo
