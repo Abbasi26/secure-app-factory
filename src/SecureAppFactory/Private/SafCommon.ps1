@@ -53,7 +53,19 @@ function Write-SafTextFile {
         $Text += "`n"
     }
     $utf8 = New-Object System.Text.UTF8Encoding $false
-    [System.IO.File]::WriteAllText($Path, $Text, $utf8)
+    # Stage beside the destination so a failed write cannot truncate it.
+    $target = [System.IO.Path]::GetFullPath($Path)
+    $temp = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($target), [System.IO.Path]::GetRandomFileName())
+    try {
+        [System.IO.File]::WriteAllText($temp, $Text, $utf8)
+        if ([System.IO.File]::Exists($target)) {
+            [System.IO.File]::Replace($temp, $target, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+            [System.IO.File]::Move($temp, $target)
+        }
+    } finally {
+        if ([System.IO.File]::Exists($temp)) { [System.IO.File]::Delete($temp) }
+    }
 }
 
 function ConvertTo-SafJson {
