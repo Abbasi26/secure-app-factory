@@ -96,7 +96,7 @@ function New-PackageProvenance {
         Writes a local provenance record for one package build.
 
     .DESCRIPTION
-        The file records the builder, the installer digest, and the SBOM digest.
+        The file records the builder, the installer and SBOM digests, and a final .intunewin digest when present.
         It is not an in-toto statement and it is not a SLSA attestation.
     #>
     [CmdletBinding()]
@@ -111,7 +111,8 @@ function New-PackageProvenance {
         [string]$SbomPath,
         [string]$ManifestPath,
         [string]$ScriptPath,
-        [bool]$Demo = $false
+        [bool]$Demo = $false,
+        [string]$IntuneWinPath
     )
 
     $materials = New-Object System.Collections.Generic.List[object]
@@ -145,6 +146,15 @@ function New-PackageProvenance {
         })
     }
 
+    $products = @()
+    if (-not [string]::IsNullOrWhiteSpace($IntuneWinPath)) {
+        $products = @([ordered]@{
+            type   = 'intunewin'
+            name   = (Split-Path -Leaf $IntuneWinPath)
+            digest = [ordered]@{ sha256 = (Get-SafSha256 -Path $IntuneWinPath) }
+        })
+    }
+
     $record = [ordered]@{
         schema    = 'secure-app-factory.provenance.v0.1'
         note      = 'Local build record. This is not an in-toto statement and not a SLSA attestation.'
@@ -160,6 +170,7 @@ function New-PackageProvenance {
             version = [string]$Manifest.version
         }
         materials = $materials.ToArray()
+        products  = $products
         invocation = [ordered]@{
             workflow   = [string]$env:GITHUB_WORKFLOW
             repository = [string]$env:GITHUB_REPOSITORY

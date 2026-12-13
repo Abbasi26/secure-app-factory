@@ -185,7 +185,20 @@ function Invoke-SafPipeline {
 
         $sbom = New-PackageSbom -Manifest $manifest -Trust $trust -Path (Join-Path $destinationFull 'sbom.cdx.json') -SourceUri $source.SourceUri
         $state.Sbom = $sbom
-        $provenance = New-PackageProvenance -Manifest $manifest -Trust $trust -Path (Join-Path $destinationFull 'provenance.json') -SourceUri $source.SourceUri -SbomPath $sbom.Path -ManifestPath $ManifestPath -ScriptPath $package.ScriptPath -Demo:([bool]$Demo)
+        $provenanceParams = @{
+            Manifest     = $manifest
+            Trust        = $trust
+            Path         = (Join-Path $destinationFull 'provenance.json')
+            SourceUri    = $source.SourceUri
+            SbomPath     = $sbom.Path
+            ManifestPath = $ManifestPath
+            ScriptPath   = $package.ScriptPath
+            Demo         = [bool]$Demo
+        }
+        if ($intuneWin.Status -eq 'Created') {
+            $provenanceParams.IntuneWinPath = $intuneWin.Path
+        }
+        $provenance = New-PackageProvenance @provenanceParams
         $state.Provenance = $provenance
 
         $smoke = Test-PackageInstall -Manifest $manifest -InstallerPath $source.Path -Mode $SmokeTestMode -PackageRoot $package.Path -SmokeTest:$SmokeTest
