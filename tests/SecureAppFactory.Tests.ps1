@@ -313,10 +313,29 @@ Describe 'Package pipeline' {
         $provenance = Get-Content -Raw -LiteralPath (Join-Path $root '7zip/provenance.json') | ConvertFrom-Json
         $provenance.schema | Should -Be 'secure-app-factory.provenance.v0.1'
         $provenance.note | Should -Match 'not a SLSA'
+        $provenance.products | Should -BeNullOrEmpty
         $scriptText = Get-Content -Raw -LiteralPath (Join-Path $root '7zip/package/Invoke-AppDeployToolkit.ps1')
         $scriptText | Should -Match '7z2604-x64.exe'
         $scriptText | Should -Match '/S'
         $scriptText | Should -Match '\$env:ProgramFiles'
+    }
+
+    It 'records the exact generated Intune package hash without recording a local path' {
+        Mock -ModuleName SecureAppFactory New-IntuneWinPackage {
+            New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+            $path = Join-Path $Destination 'bundle.intunewin'
+            [System.IO.File]::WriteAllText($path, 'Synthetic package bytes')
+            [pscustomobject]@{ Status = 'Created'; Path = $path; Reason = 'Synthetic package' }
+        }
+        $out = Join-Path $TestDrive 'package-digest'
+        $result = Invoke-SafPipeline -ManifestPath (Join-Path $script:RepoRoot 'apps/7zip/app.yaml') -Destination $out -Demo
+        $result.IntuneWin.Status | Should -Be 'Created'
+        $result.Upload.Status | Should -Be 'Disabled'
+        $provenance = Get-Content -Raw -LiteralPath $result.Provenance.Path | ConvertFrom-Json
+        $provenance.products.Count | Should -Be 1
+        $provenance.products[0].type | Should -BeExactly 'intunewin'
+        $provenance.products[0].name | Should -BeExactly 'bundle.intunewin'
+        $provenance.products[0].digest.sha256 | Should -Be (Get-FileHash -LiteralPath $result.IntuneWin.Path -Algorithm SHA256).Hash
     }
 
     It 'stops before packaging when the mocked signature fails' {

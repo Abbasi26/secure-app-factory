@@ -177,7 +177,7 @@ For updating an existing app when the vendor publishes a new release, see [Updat
 | `New-PsadtPackage` | Writes `Invoke-AppDeployToolkit.ps1`, copies the installer under `Files/`, and writes `PACKAGE-NOTICE.txt`. Bundles the toolkit only with `-IncludeToolkit`. |
 | `New-IntuneWinPackage` | Returns `Skipped` unless `-DownloadTool` or `-ToolPath` is set. |
 | `New-PackageSbom` | Writes a CycloneDX 1.6 JSON document for the verified installer. |
-| `New-PackageProvenance` | Writes `provenance.json` (`secure-app-factory.provenance.v0.1`) with the builder, installer digest, and invocation. It is not an in-toto statement and not a SLSA attestation. |
+| `New-PackageProvenance` | Writes `provenance.json` (`secure-app-factory.provenance.v0.1`) with the builder, installer digest, and invocation. If an `.intunewin` was generated, `products` records its filename and SHA-256, which can be compared with `Get-FileHash` after transfer; skipped packaging leaves the list empty. It is not an in-toto statement and not a SLSA attestation. |
 | `Test-PackageInstall` | Returns the install, uninstall, and detection commands. Executes them only with `-SmokeTest`. |
 | `Get-IntuneUploadPlan` | Builds the Win32 app body. Does not call Graph. |
 | `Send-IntunePackage` | Returns `Disabled` unless `-Upload` is set. |
