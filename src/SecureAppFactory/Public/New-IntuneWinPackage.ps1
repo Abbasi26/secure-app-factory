@@ -43,6 +43,28 @@ function Resolve-SafContentPrepTool {
     return $ToolPath
 }
 
+function Invoke-SafContentPrepProcess {
+    param([string]$ToolPath, [string]$Arguments)
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $ToolPath
+    $start.Arguments = $Arguments
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.CreateNoWindow = $true
+    $process = [System.Diagnostics.Process]::Start($start)
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+    $stderrTask = $process.StandardError.ReadToEndAsync()
+    $process.WaitForExit()
+    $stdout = $stdoutTask.Result
+    $stderr = $stderrTask.Result
+    return [pscustomobject]@{
+        ExitCode = $process.ExitCode
+        Stdout = $stdout
+        Stderr = $stderr
+    }
+}
+
 function New-IntuneWinPackage {
     <#
     .SYNOPSIS
@@ -52,6 +74,7 @@ function New-IntuneWinPackage {
         The executable is not part of this repository. Its license is Microsoft's, not MIT.
         Passing -DownloadTool downloads the pinned 1.8.7 archive from the official GitHub tag and checks the executable hash.
         Passing that switch means the operator has reviewed and accepts Microsoft's license terms.
+        Returns only the setup-named package. Move any existing package with that name before retrying.
         Without -DownloadTool and without -ToolPath, this command creates nothing and returns Status Skipped.
     #>
     [CmdletBinding()]
@@ -102,27 +125,21 @@ function New-IntuneWinPackage {
         New-Item -ItemType Directory -Path $Destination -Force | Out-Null
     }
 
-    $argumentString = '-c "{0}" -s "{1}" -o "{2}" -q' -f $SourceFolder, $setupFull, $Destination
-    $start = New-Object System.Diagnostics.ProcessStartInfo
-    $start.FileName = $resolved
-    $start.Arguments = $argumentString
-    $start.UseShellExecute = $false
-    $start.RedirectStandardOutput = $true
-    $start.RedirectStandardError = $true
-    $start.CreateNoWindow = $true
-    $process = [System.Diagnostics.Process]::Start($start)
-    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
-    $stderrTask = $process.StandardError.ReadToEndAsync()
-    $process.WaitForExit()
-    $stdout = $stdoutTask.Result
-    $stderr = $stderrTask.Result
-    if ($process.ExitCode -ne 0) {
-        throw "IntuneWinAppUtil.exe exited with code $($process.ExitCode). $stdout $stderr"
+    # Microsoft's tool derives the artifact name from the setup file, not the source folder.
+    $expectedOutput = Join-Path $Destination ([System.IO.Path]::GetFileNameWithoutExtension($setupFull) + '.intunewin')
+    if (Test-Path -LiteralPath $expectedOutput) {
+        throw "Expected package already exists: $expectedOutput. Use a fresh destination or move the existing package."
     }
 
-    $created = Get-ChildItem -LiteralPath $Destination -Filter '*.intunewin' | Select-Object -First 1
-    if (-not $created) {
-        throw "IntuneWinAppUtil.exe exited 0 but no .intunewin file was written to $Destination. $stdout $stderr"
+    $argumentString = '-c "{0}" -s "{1}" -o "{2}" -q' -f $SourceFolder, $setupFull, $Destination
+    $process = Invoke-SafContentPrepProcess -ToolPath $resolved -Arguments $argumentString
+    if ($process.ExitCode -ne 0) {
+        throw "IntuneWinAppUtil.exe exited with code $($process.ExitCode). $($process.Stdout) $($process.Stderr)"
+    }
+
+    $created = Get-Item -LiteralPath $expectedOutput -ErrorAction SilentlyContinue
+    if (-not $created -or $created.PSIsContainer) {
+        throw "IntuneWinAppUtil.exe exited 0 but the expected package was not written: $expectedOutput. $($process.Stdout) $($process.Stderr)"
     }
     return [pscustomobject]@{
         Status     = 'Created'
