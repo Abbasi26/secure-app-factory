@@ -37,6 +37,19 @@ Describe 'Intune package identity' {
         Get-Content -LiteralPath $other | Should -Be 'previous package'
     }
 
+    It 'rejects a zero-byte artifact after successful process exit' {
+        Mock Invoke-SafContentPrepProcess -ModuleName SecureAppFactory {
+            param($ToolPath, $Arguments)
+            $outDir = [regex]::Match($Arguments, '-o "([^"]+)"').Groups[1].Value
+            [System.IO.File]::WriteAllBytes((Join-Path $outDir 'Setup.Widget.intunewin'), [byte[]]@())
+            [pscustomobject]@{ ExitCode = 0; Stdout = ''; Stderr = '' }
+        }
+        { New-IntuneWinPackage -SourceFolder $source -SetupFile 'Setup.Widget.exe' -Destination $destination -ToolPath 'unused.exe' } |
+            Should -Throw '*expected package is empty*'
+        (Get-Item -LiteralPath $expected).Length | Should -Be 0
+        Get-Content -LiteralPath $other | Should -Be 'previous package'
+    }
+
     It 'preserves an existing setup-named package without starting the tool' {
         Set-Content -LiteralPath $expected -Value 'existing target'
         { New-IntuneWinPackage -SourceFolder $source -SetupFile 'Setup.Widget.exe' -Destination $destination -ToolPath 'unused.exe' } |

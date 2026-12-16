@@ -141,6 +141,9 @@ function New-IntuneWinPackage {
     if (-not $created -or $created.PSIsContainer) {
         throw "IntuneWinAppUtil.exe exited 0 but the expected package was not written: $expectedOutput. $($process.Stdout) $($process.Stderr)"
     }
+    if ($created.Length -eq 0) {
+        throw "IntuneWinAppUtil.exe exited 0 but the expected package is empty: $expectedOutput. Use a fresh destination or move the empty package before retrying."
+    }
     return [pscustomobject]@{
         Status     = 'Created'
         Path       = $created.FullName
