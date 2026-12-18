@@ -24,6 +24,11 @@ function New-PsadtPackage {
     if (-not (Test-Path -LiteralPath $InstallerPath)) {
         throw "Installer not found: $InstallerPath"
     }
+    # The generated script prefers a local toolkit over an installed module.
+    # Do not silently reuse an old bundled copy in an unbundled output.
+    if (-not $IncludeToolkit -and (Test-Path -LiteralPath (Join-Path $Destination 'PSAppDeployToolkit'))) {
+        throw "The destination already contains PSAppDeployToolkit. Use a fresh destination for an unbundled package: $Destination"
+    }
     $tools = Get-SafExternalTools
     if (-not $ToolCache) {
         $ToolCache = Join-Path ([System.IO.Path]::GetTempPath()) 'secure-app-factory'
