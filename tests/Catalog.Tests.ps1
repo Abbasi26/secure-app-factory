@@ -306,6 +306,17 @@ Describe 'Test-SafAppCatalog package configuration review' {
         $findings.Message | Should -Not -Match 'private-content'
     }
 
+    It 'review flags uppercase configuration names' {
+        $root = Join-Path $TestDrive 'case-insensitive'
+        New-TestApp -Root $root -Id 'tool' | Out-Null
+        Add-TestTextFile -Root $root -RelativePath 'tool/.MCP.JSON' -Text '{}' | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root 'tool/.CURSOR') -Force | Out-Null
+
+        $findings = @(Get-PackageConfigFinding -Path $root)
+        $findings.Count | Should -Be 2
+        @($findings | Where-Object Severity -ne 'Warning').Count | Should -Be 0
+    }
+
     It 'warns for exact cursor directories but not similar names' {
         $root = Join-Path $TestDrive 'cursor'
         New-TestApp -Root $root -Id 'tool' | Out-Null
