@@ -98,7 +98,7 @@ function Get-SafAppConfigIssue {
             $logicalPath = $logicalRoot + $relative
             $isLink = ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0
             if ($entry.PSIsContainer) {
-                if ($entry.Name -ceq '.cursor') {
+                if ($entry.Name -eq '.cursor') {
                     Add-SafAppConfigIssue -Issues $issues -Path ($logicalPath.TrimEnd('/') + '/') `
                         -Reason 'Configuration directory can carry commands, permissions, or connections.'
                 }
@@ -106,14 +106,14 @@ function Get-SafAppConfigIssue {
                 continue
             }
 
-            if ($entry.Name -ceq '.mcp.json' -or $entry.Name -ceq 'mcp.json') {
+            if ($entry.Name -eq '.mcp.json' -or $entry.Name -eq 'mcp.json') {
                 Add-SafAppConfigIssue -Issues $issues -Path $logicalPath `
                     -Reason 'Configuration file can carry commands, permissions, or connections.'
                 continue
             }
 
-            $isSettings = $entry.Name -ceq 'settings.json' -and $entry.Directory.Name -ceq '.vscode'
-            $isMarkdown = $entry.Name -ceq 'AGENTS.md' -or $entry.Name -ceq 'CLAUDE.md'
+            $isSettings = $entry.Name -eq 'settings.json' -and $entry.Directory.Name -eq '.vscode'
+            $isMarkdown = $entry.Name -eq 'AGENTS.md' -or $entry.Name -eq 'CLAUDE.md'
             if (-not $isSettings -and -not $isMarkdown) { continue }
             if ($isLink) {
                 Add-SafAppConfigIssue -Issues $issues -Path $logicalPath `
