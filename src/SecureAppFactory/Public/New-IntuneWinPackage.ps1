@@ -102,12 +102,11 @@ function New-IntuneWinPackage {
         throw 'IntuneWinAppUtil.exe runs on Windows only. No .intunewin file was created.'
     }
 
-    $resolved = Resolve-SafContentPrepTool -ToolPath $ToolPath -DownloadTool:$DownloadTool -ToolCache $ToolCache -WebClient $WebClient
-    if ([string]::IsNullOrWhiteSpace($resolved)) {
-        throw 'IntuneWinAppUtil.exe could not be resolved.'
-    }
     if (-not (Test-Path -LiteralPath $SourceFolder)) {
         throw "Source folder not found: $SourceFolder"
+    }
+    if (-not (Test-Path -LiteralPath $SourceFolder -PathType Container)) {
+        throw "Source folder is not a directory: $SourceFolder"
     }
     $setupFull = $SetupFile
     if (-not [System.IO.Path]::IsPathRooted($setupFull)) {
@@ -116,19 +115,30 @@ function New-IntuneWinPackage {
     if (-not (Test-Path -LiteralPath $setupFull)) {
         throw "Setup file not found: $setupFull"
     }
+    if (-not (Test-Path -LiteralPath $setupFull -PathType Leaf)) {
+        throw "Setup file is not a file: $setupFull"
+    }
     foreach ($pathValue in @($SourceFolder, $setupFull, $Destination)) {
         if ($pathValue.Contains('"')) {
             throw "Paths passed to IntuneWinAppUtil cannot contain quotes: $pathValue"
         }
     }
-    if (-not (Test-Path -LiteralPath $Destination)) {
-        New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+    if ((Test-Path -LiteralPath $Destination) -and -not (Test-Path -LiteralPath $Destination -PathType Container)) {
+        throw "Destination is not a directory: $Destination"
     }
 
     # Microsoft's tool derives the artifact name from the setup file, not the source folder.
     $expectedOutput = Join-Path $Destination ([System.IO.Path]::GetFileNameWithoutExtension($setupFull) + '.intunewin')
     if (Test-Path -LiteralPath $expectedOutput) {
         throw "Expected package already exists: $expectedOutput. Use a fresh destination or move the existing package."
+    }
+
+    $resolved = Resolve-SafContentPrepTool -ToolPath $ToolPath -DownloadTool:$DownloadTool -ToolCache $ToolCache -WebClient $WebClient
+    if ([string]::IsNullOrWhiteSpace($resolved)) {
+        throw 'IntuneWinAppUtil.exe could not be resolved.'
+    }
+    if (-not (Test-Path -LiteralPath $Destination)) {
+        New-Item -ItemType Directory -Path $Destination -Force | Out-Null
     }
 
     $argumentString = '-c "{0}" -s "{1}" -o "{2}" -q' -f $SourceFolder, $setupFull, $Destination

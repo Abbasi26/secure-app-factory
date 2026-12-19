@@ -50,6 +50,33 @@ Describe 'Intune package identity' {
         Get-Content -LiteralPath $other | Should -Be 'previous package'
     }
 
+    It 'rejects a directory supplied as the setup file before resolving or launching the tool' {
+        $setupDir = Join-Path $source 'NotAnInstaller.exe'
+        New-Item -ItemType Directory -Path $setupDir | Out-Null
+        $fresh = Join-Path $destination 'not-created'
+
+        { New-IntuneWinPackage -SourceFolder $source -SetupFile 'NotAnInstaller.exe' -Destination $fresh -ToolPath 'unused.exe' } |
+            Should -Throw '*Setup file is not a file*'
+        Should -Invoke Resolve-SafContentPrepTool -ModuleName SecureAppFactory -Times 0 -Exactly
+        Should -Invoke Invoke-SafContentPrepProcess -ModuleName SecureAppFactory -Times 0 -Exactly
+        Test-Path -LiteralPath $fresh | Should -BeFalse
+    }
+
+    It 'rejects a file supplied as the source folder before resolving the tool' {
+        $notDirectory = Join-Path $source 'Setup.Widget.exe'
+        { New-IntuneWinPackage -SourceFolder $notDirectory -SetupFile $notDirectory -Destination $destination -ToolPath 'unused.exe' } |
+            Should -Throw '*Source folder is not a directory*'
+        Should -Invoke Resolve-SafContentPrepTool -ModuleName SecureAppFactory -Times 0 -Exactly
+        Get-Content -LiteralPath $other | Should -Be 'previous package'
+    }
+
+    It 'rejects a file supplied as the output folder before resolving the tool' {
+        { New-IntuneWinPackage -SourceFolder $source -SetupFile 'Setup.Widget.exe' -Destination $other -ToolPath 'unused.exe' } |
+            Should -Throw '*Destination is not a directory*'
+        Should -Invoke Resolve-SafContentPrepTool -ModuleName SecureAppFactory -Times 0 -Exactly
+        Get-Content -LiteralPath $other | Should -Be 'previous package'
+    }
+
     It 'preserves an existing setup-named package without starting the tool' {
         Set-Content -LiteralPath $expected -Value 'existing target'
         { New-IntuneWinPackage -SourceFolder $source -SetupFile 'Setup.Widget.exe' -Destination $destination -ToolPath 'unused.exe' } |
