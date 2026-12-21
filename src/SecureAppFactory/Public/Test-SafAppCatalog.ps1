@@ -47,7 +47,7 @@ function Test-SafAppCatalog {
         return
     }
 
-    $seenUrls = @{}
+    $seenUrls = [System.Collections.Generic.Dictionary[string,string]]::new([System.StringComparer]::Ordinal)
     foreach ($dir in $dirs) {
         $id = $dir.Name
         if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -141,7 +141,11 @@ function Test-SafAppCatalog {
                 }
             }
             if ($url) {
-                $key = $url.ToLowerInvariant()
+                # An HTTPS authority is case-insensitive; do not fold the resource or query.
+                $key = $url
+                if ($url -match '^(https://[^/?#]+)(.*)$') {
+                    $key = $Matches[1].ToLowerInvariant() + $Matches[2]
+                }
                 if ($seenUrls.ContainsKey($key)) {
                     New-SafCatalogFinding -App $id -Severity 'Warning' -Check 'duplicate' -Message ("Same source.url as app '{0}'." -f $seenUrls[$key])
                 }

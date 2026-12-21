@@ -152,6 +152,29 @@ Describe 'Test-SafAppCatalog' {
         ($warnings | Where-Object App -eq 'two').Check | Sort-Object | Should -Be @('duplicate', 'version')
     }
 
+    It 'does not fold URL paths or queries when detecting duplicates' {
+        $entry = Join-Path $PSScriptRoot '../scripts/Test-Apps.ps1'
+        $root = Join-Path $TestDrive 'url-case'
+        $json = Join-Path $TestDrive 'url-case.json'
+        $prefix = 'https://downloads.example.org'
+        $suffix = '/1.2.3/tool-1.2.3-x64.exe'
+        New-TestApp -Root $root -Id 'one' -Overrides @{ Url = "$prefix/Tool${suffix}?tag=A" } | Out-Null
+        New-TestApp -Root $root -Id 'two' -Overrides @{ Url = "$prefix/tool${suffix}?tag=A" } | Out-Null
+        New-TestApp -Root $root -Id 'three' -Overrides @{ Url = "$prefix/Tool${suffix}?tag=a" } | Out-Null
+        & pwsh -NoLogo -NoProfile -File $entry -Path $root -JsonPath $json -FailOnWarning | Out-Null
+        $LASTEXITCODE | Should -Be 0
+
+        New-TestApp -Root $root -Id 'z-alias' -Overrides @{
+            Url = "HTTPS://DOWNLOADS.EXAMPLE.ORG/Tool${suffix}?tag=A"
+        } | Out-Null
+        & pwsh -NoLogo -NoProfile -File $entry -Path $root -JsonPath $json -FailOnWarning | Out-Null
+        $LASTEXITCODE | Should -Be 1
+        $findings = Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
+        $duplicates = @($findings | Where-Object Check -eq 'duplicate')
+        $duplicates.Count | Should -Be 1
+        $duplicates[0].App | Should -Be 'z-alias'
+    }
+
     It 'warns when the architecture and the file name disagree' {
         $root = Join-Path $TestDrive 'arch'
         New-TestApp -Root $root -Id 'x64' -Overrides @{ Url = 'https://downloads.example.org/tool-1.2.3-x86.exe' } | Out-Null
